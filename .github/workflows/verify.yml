@@ -1,0 +1,19 @@
+name: Verify order intake
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: python -m pip install -r requirements.txt
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y redis-server
+          sudo systemctl start redis-server
+          redis-cli ping
+      - run: python -m pytest -q
+        env:
+          RELAY_TEST_REDIS_URL: redis://127.0.0.1:6379/15

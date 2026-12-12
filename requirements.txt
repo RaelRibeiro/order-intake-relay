@@ -1,0 +1,6 @@
+fastapi==0.168.0
+uvicorn==0.46.0
+httpx==0.28.1
+pytest==9.1.1
+redis==8.2.0
+strawberry-graphql[fastapi]==0.345.3
