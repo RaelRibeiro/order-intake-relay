@@ -2,6 +2,8 @@
 
 An ERP order intake API and AWS event adapter. The local API accepts JSON orders and atomic CSV batches, persists them in SQLite and exposes cursor-based ordering. The same validation and fingerprint are used by the AWS Lambda adapters.
 
+![Order Intake Relay OpenAPI explorer showing GraphQL, orders, and CSV import endpoints](docs/preview.webp)
+
 ## Run locally
 
 In a Python 3.12+ environment:
