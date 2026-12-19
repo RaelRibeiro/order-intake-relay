@@ -4,6 +4,22 @@ An ERP order intake API and AWS event adapter. The local API accepts JSON orders
 
 ![Order Intake Relay OpenAPI explorer showing GraphQL, orders, and CSV import endpoints](docs/preview.webp)
 
+## CSV import performance
+
+For a repeated 500-row import, the original implementation attempted 500 inserts and issued 500 lookups. The new implementation reads the stored rows in one query, checks every field and inserts only new orders. A single write transaction protects the check and insert. A conflicting ID still rejects the entire batch.
+
+| Workload | Concurrent clients | p95 before → after | Requests/s before → after |
+|---|---:|---:|---:|
+| New orders | 1 | 18.295 → 16.541 ms | 52.70 → 66.23 |
+| Identical retries | 1 | 13.015 → 5.860 ms | 80.30 → 186.94 |
+| Identical retries | 8 | 340.209 → 183.527 ms | 68.04 → 139.62 |
+
+The single-client retry p95 fell by 55%. At eight clients the tail remained high because SQLite serializes writers. Each scenario used eight warm-up requests followed by 120 timed requests with synthetic CSV input. Every response was checked for status and exact order counts. Each client waited for its response before sending the next request.
+
+These are single-run, in-process HTTPX/ASGI measurements including FastAPI, CSV parsing, validation and a temporary SQLite database. Redis, network latency, external services and production traffic are outside the measurement. Client count describes the load tested. Production capacity requires a separate sustained network test under a specified latency target.
+
+Run `python -m benchmarks.csv_load` from the repository root at revisions `44d2703` and `d60fb3c` with the same dependencies. The [baseline](benchmarks/before.json) and [optimized run](benchmarks/after.json) include individual timings, runtime versions and full Git revisions.
+
 ## Run locally
 
 In a Python 3.12+ environment:
