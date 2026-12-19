@@ -21,24 +21,36 @@ class SQLiteOrders:
         return connection
 
     def receive(self, orders: list[Order]) -> Intake:
-        created = 0
+        if not orders:
+            return Intake()
+        ids = list(dict.fromkeys(order.order_id for order in orders))
         with closing(self.connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
+            existing = {}
+            for offset in range(0, len(ids), 500):
+                chunk = ids[offset:offset + 500]
+                marks = ",".join("?" for _ in chunk)
+                records = connection.execute(
+                    f"SELECT order_id, sku, quantity, amount_cents FROM orders WHERE order_id IN ({marks})",
+                    chunk,
+                )
+                for row in records:
+                    existing[row["order_id"]] = (row["sku"], row["quantity"], row["amount_cents"])
+            inserts = []
             for order in orders:
-                data = order.model_dump()
-                fingerprint = order.fingerprint()
-                inserted = connection.execute(
-                    "INSERT INTO orders VALUES (:order_id, :sku, :quantity, :amount_cents, :fingerprint) "
-                    "ON CONFLICT(order_id) DO NOTHING",
-                    {**data, "fingerprint": fingerprint},
-                ).rowcount
-                if not inserted:
-                    existing = connection.execute(
-                        "SELECT fingerprint FROM orders WHERE order_id = ?", (order.order_id,)
-                    ).fetchone()
-                    if existing["fingerprint"] != fingerprint:
+                fields = (order.sku, order.quantity, order.amount_cents)
+                if order.order_id in existing:
+                    if existing[order.order_id] != fields:
                         raise OrderConflict(order.order_id)
-                created += inserted
+                    continue
+                existing[order.order_id] = fields
+                inserts.append((order.order_id, *fields, order.fingerprint()))
+            if inserts:
+                connection.executemany(
+                    "INSERT INTO orders (order_id, sku, quantity, amount_cents, fingerprint) VALUES (?, ?, ?, ?, ?)",
+                    inserts,
+                )
+        created = len(inserts)
         return Intake(created, len(orders) - created)
 
     def search(self, after: str, limit: int) -> list[Order]:

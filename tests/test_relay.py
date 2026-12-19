@@ -10,6 +10,7 @@ from redis import Redis
 
 from relay.api import create_app
 from relay.aws import process_queue, publish_stream
+from relay.order.model import OrderConflict
 from relay.orders import Order, SQLiteOrders
 from relay.rate_limit import RedisImportLimiter
 
@@ -36,6 +37,21 @@ def test_api_replay_conflict_and_atomic_import(tmp_path):
     assert client.post("/imports/csv", content=b"x" * 1_000_001, headers=headers).status_code == 413
     assert client.post("/imports/csv", content=b"invalid", headers=headers).status_code == 422
     assert client.post("/imports/csv", content=b"invalid").status_code == 415
+
+
+def test_batch_duplicates_and_conflict_across_lookup_chunks(tmp_path):
+    storage = SQLiteOrders(tmp_path / "batch.sqlite3")
+    original = Order(**order("ERP-501"))
+    result = storage.receive([original, original])
+    assert (result.created, result.replayed) == (1, 1)
+    batch = [Order(**order(f"ERP-{i}")) for i in range(501)]
+    with pytest.raises(OrderConflict):
+        storage.receive(batch + [Order(**order("ERP-501", 2))])
+    assert storage.search("", 10) == [original]
+    with pytest.raises(OrderConflict):
+        storage.receive([batch[0], batch[0].model_copy(update={"sku": "OTHER"})])
+    assert storage.search("", 10) == [original]
+    assert storage.receive(batch + [original]).created == 501
 
 
 def test_concurrent_retries(tmp_path):
